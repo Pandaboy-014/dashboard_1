@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CivilScan Pro - Live Mode</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+    <div class="sidebar">
+        <h2 class="sidebar-header">⚙️ Analysis Settings</h2>
+        <div class="control-group">
+            <label class="">1. Upload Image</label>
+            <div class="upload-btn-wrapper">
+                <button class="btn-upload" id="upload-text">Choose File</button>
+                <input type="file" id="fileInput" accept="image/*">
+            </div>
+        </div>
+        <div class="control-group">
+            <label>Confidence Threshold: <span id="conf-val">0.15</span></label>
+            <input type="range" id="confInput" min="0" max="1" step="0.01" value="0.15">
+        </div>
+        <div class="control-group">
+            <label>GSD (cm/pixel)</label>
+            <input type="number" id="gsdInput" value="0.05" step="0.001">
+        </div>
+        <div class="btn-group">
+            <button id="btn-start" class="analyze-btn" onclick="toggleLiveMode(true)">▶ Start Analysis</button>
+            <button id="btn-stop" class="analyze-btn" onclick="toggleLiveMode(false)" disabled>⏹ Stop</button>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+            <h1>🏗️ CivilScan Pro: Structural Analysis</h1>
+            <span id="system-status" class="status-badge status-idle">System Idle</span>
+        </div>
+        <p style="color: #5a5a5a;">ระบบตรวจจับและวิเคราะห์รอยร้าวโครงสร้างอัจฉริยะ (Live Analysis Mode)</p>
+        <hr style="border-color: #2D3748;">
+
+        <h3>📊 Analysis Summary</h3>
+        <div class="metrics-container">
+            <div class="metric-card">
+                <label class="card-header">Detected Cracks</label>
+                <div class="metric-value" id="res-count">-</div>
+            </div>
+            <div class="metric-card">
+                <label class="card-header">Max Length</label>
+                <div class="metric-value" id="res-length">-</div>
+            </div>
+            <div class="metric-card">
+                <label class="card-header">Risk Level</label>
+                <div class="metric-value" id="res-risk">-</div> 
+            </div>
+            <div class="metric-card">
+                <label class="card-header">Structural Status</label>
+                <div class="metric-value" id="res-status">-</div>
+            </div>
+        </div>
+
+        <div class="image-container">
+            <div class="img-box">
+                <h4>📷 Original Image</h4>
+                <img id="originalImg" src="" style="display:none;">
+            </div>
+            <div class="img-box">
+                <h4>👁️ AI Detection Result</h4>
+                <img id="processedImg" src="" style="display:none;">
+            </div>
+        </div>
+
+        <div id="table-section" style="display:none;">
+            <h3>📋 Detailed Inspection Log</h3>
+            <table id="crackTable">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Type</th> <th>Confidence</th>
+                        <th>Est. Length (cm)</th>
+                        <th>Severity</th>
+                        <th>Location (Pix)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        let isLive = false;
+
+        document.getElementById('confInput').oninput = function () {
+            document.getElementById('conf-val').innerText = this.value;
+            if (isLive) runAnalysis();
+        }
+
+        document.getElementById('fileInput').onchange = function () {
+            if (this.files[0]) {
+                document.getElementById('upload-text').innerText = this.files[0].name;
+            }
+        }
+
+        function toggleLiveMode(status) {
+            isLive = status;
+            const btnStart = document.getElementById('btn-start');
+            const btnStop = document.getElementById('btn-stop');
+            const statusBadge = document.getElementById('system-status');
+
+            if (isLive) {
+                btnStart.disabled = true;
+                btnStop.disabled = false;
+                statusBadge.innerText = "● System Live (Auto-Update)";
+                statusBadge.className = "status-badge status-live";
+                runAnalysis();
+            } else {
+                btnStart.disabled = false;
+                btnStop.disabled = true;
+                statusBadge.innerText = "System Idle";
+                statusBadge.className = "status-badge status-idle";
+            }
+        }
+
+        async function runAnalysis() {
+            const fileInput = document.getElementById('fileInput');
+            if (!fileInput.files[0]) {
+                alert("กรุณาอัปโหลดไฟล์ภาพก่อนครับ");
+                toggleLiveMode(false);
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            formData.append('conf', document.getElementById('confInput').value);
+            formData.append('gsd', document.getElementById('gsdInput').value);
+
+            try {
+                const response = await fetch('/analyze', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
+
+                document.getElementById('originalImg').src = "data:image/jpeg;base64," + data.original_image;
+                document.getElementById('originalImg').style.display = 'block';
+
+                document.getElementById('processedImg').src = "data:image/jpeg;base64," + data.processed_image;
+                document.getElementById('processedImg').style.display = 'block';
+
+                document.getElementById('res-count').innerText = data.num_cracks + " จุด";
+                document.getElementById('res-length').innerText = data.max_len + " cm";
+                document.getElementById('res-status').innerText = data.status;
+
+                // อัปเดต Risk Level และเปลี่ยนสีตามความเสี่ยง
+                const riskElem = document.getElementById('res-risk');
+                riskElem.innerText = data.risk_level;
+                if (data.risk_level === 'High') riskElem.style.color = '#EF4444'; // แดง
+                else if (data.risk_level === 'Medium') riskElem.style.color = '#F59E0B'; // เหลือง
+                else riskElem.style.color = '#10B981'; // เขียว
+
+                const tbody = document.querySelector('#crackTable tbody');
+                tbody.innerHTML = "";
+
+                if (data.crack_data.length > 0) {
+                    document.getElementById('table-section').style.display = 'block';
+                    data.crack_data.forEach(crack => {
+                        // เช็คสี Severity สำหรับในตาราง
+                        let sevClass = '';
+                        if(crack.severity === 'High') sevClass = 'severity-High';
+                        else if(crack.severity === 'Medium') sevClass = 'severity-Medium';
+                        else sevClass = 'severity-Low'; // (ถ้าจะเพิ่ม class Low ใน CSS ก็ได้ หรือปล่อยขาวไว้)
+
+                        const row = `<tr>
+                            <td>${crack.id}</td>
+                            <td>${crack.type}</td> <td>${crack.conf}</td>
+                            <td>${crack.length}</td>
+                            <td class="${sevClass}">${crack.severity}</td>
+                            <td>${crack.loc}</td>
+                        </tr>`;
+                        tbody.innerHTML += row;
+                    });
+                } else {
+                    document.getElementById('table-section').style.display = 'none';
+                }
+
+            } catch (error) {
+                console.error('Error:', error);
+            }
+        }
+    </script>
+</body>
+</html>
